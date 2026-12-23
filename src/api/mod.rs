@@ -33,18 +33,20 @@ pub struct AppState {
     pub webhooks: WebhookService,
     pub transcription_engine: Arc<dyn TranscriptionEngine>,
     pub pairing_links: PairingLinkStore,
+    pub service: RelayService,
 }
 
 impl From<RelayService> for AppState {
     fn from(svc: RelayService) -> Self {
         Self {
-            config: svc.config,
-            db: svc.db,
-            media: svc.media,
-            sessions: svc.sessions,
-            webhooks: svc.webhooks,
-            transcription_engine: svc.transcription_engine,
-            pairing_links: svc.pairing_links,
+            config: svc.config.clone(),
+            db: svc.db.clone(),
+            media: svc.media.clone(),
+            sessions: svc.sessions.clone(),
+            webhooks: svc.webhooks.clone(),
+            transcription_engine: svc.transcription_engine.clone(),
+            pairing_links: svc.pairing_links.clone(),
+            service: svc,
         }
     }
 }
@@ -112,12 +114,20 @@ pub fn build_router(state: AppState) -> Router {
             post(routes::messages::send_contact),
         )
         .route(
+            "/v1/sessions/{session_id}/messages/search",
+            get(routes::messages::search_messages),
+        )
+        .route(
             "/v1/sessions/{session_id}/messages/{message_id}",
             patch(routes::messages::edit_message).delete(routes::messages::revoke_message),
         )
         .route(
             "/v1/sessions/{session_id}/chats",
             get(routes::messages::list_chats),
+        )
+        .route(
+            "/v1/sessions/{session_id}/chats/{chat_jid}/messages",
+            get(routes::messages::get_chat_messages),
         )
         .route(
             "/v1/sessions/{session_id}/chats/read",

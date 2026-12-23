@@ -234,6 +234,8 @@ def main():
     mcp("archive_chat", {"session_id": SID, "chat_jid": chat, "archived": False})
     rest("get chat archive state (unarchived)", "GET", f"/v1/sessions/{SID}/chats/{chat}/archive")
     rest("list chats", "GET", f"/v1/sessions/{SID}/chats?limit=5")
+    rest("get chat messages", "GET", f"/v1/sessions/{SID}/chats/{chat}/messages?limit=5")
+    rest("search messages", "GET", f"/v1/sessions/{SID}/messages/search?q={tag}")
     mcp("subscribe_presence", {"session_id": SID, "jid_or_phone": chat})
     mcp("mark_read", {"session_id": SID, "chat_jid": chat})
     mcp("list_contacts", {"session_id": SID, "limit": 5})

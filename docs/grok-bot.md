@@ -16,6 +16,7 @@
 | **Multi-Bot Shared Computer** | One `softagon-relay serve` process owns the WhatsApp WebSocket and SQLite DB; multiple Grok Bots connect safely via REST (`127.0.0.1:8080`) or MCP Streamable HTTP (`127.0.0.1:8091/mcp`). |
 | **Direct Routine Webhooks** | `POST /v1/webhooks` supports `bearer_token` (or custom auth headers) out of the box, emits `sender_name`, `sender_phone`, `from_me` phone replies, and `chat.archived` updates, suppresses history-sync floods, and stops retrying on `401`/`403`. |
 | **Chat Archiving (`v0.4.14+`)** | Archive or unarchive 1:1 and group chats via `POST /v1/sessions/{id}/chats/archive` or MCP `archive_chat`, and inspect persisted archive state via `GET /v1/sessions/{id}/chats` or `GET /v1/sessions/{id}/chats/{chat_jid}/archive`. |
+| **Read-only history for remote agents** | List chats and read persisted history over authenticated REST (`GET /v1/sessions/{id}/chats`, `GET /v1/sessions/{id}/chats/{chat_jid}/messages`, `GET /v1/sessions/{id}/messages/search?q=`). Same data as MCP `list_chats` / `get_chat_messages` / `search_messages`. MCP HTTP remains loopback-only. |
 
 ---
 

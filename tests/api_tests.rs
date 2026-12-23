@@ -22,6 +22,7 @@ use softagon_relay::config::{
 };
 use softagon_relay::core::events::EventBus;
 use softagon_relay::core::queue::TranscriptionQueue;
+use softagon_relay::core::service::RelayService;
 use softagon_relay::core::sessions::SessionManager;
 use softagon_relay::core::webhooks::{WebhookDispatcher, WebhookService, sign_payload};
 use softagon_relay::engines::whatsapp::mock::MockWhatsAppEngine;
@@ -94,7 +95,8 @@ impl TestHarness {
         let media: Arc<dyn MediaStorage> =
             Arc::new(ObjectStoreMediaStorage::from_config(&config.media).expect("media"));
         let engine = Arc::new(MockWhatsAppEngine::new());
-        let tx_engine = Arc::new(MockTranscriptionEngine::new("hello world", "en"));
+        let tx_engine: Arc<dyn softagon_relay::transcription::TranscriptionEngine> =
+            Arc::new(MockTranscriptionEngine::new("hello world", "en"));
 
         let wh_notify = Arc::new(Notify::new());
         let tx_notify = Arc::new(Notify::new());
@@ -119,17 +121,15 @@ impl TestHarness {
         let _dispatcher = WebhookDispatcher::new(db.clone(), wh_notify, config.webhooks.clone())
             .spawn(shutdown_rx);
 
-        let state = AppState {
+        let service = RelayService::new(
             config,
-            db: db.clone(),
+            db.clone(),
             media,
             sessions,
-            webhooks: WebhookService::new(db.clone()),
-            transcription_engine: tx_engine,
-            pairing_links: softagon_relay::core::pairing::PairingLinkStore::with_database(
-                db.clone(),
-            ),
-        };
+            WebhookService::new(db),
+            tx_engine,
+        );
+        let state = AppState::from(service);
 
         Self {
             _dir: dir,
@@ -1621,4 +1621,250 @@ async fn archive_and_unarchive_chat_flow() {
         spec["paths"]["/v1/sessions/{session_id}/chats"]["get"].is_object(),
         "OpenAPI spec should include GET /v1/sessions/{{session_id}}/chats"
     );
+}
+
+#[tokio::test]
+async fn read_only_chat_history_requires_auth_and_rejects_mutations() {
+    let app = TestHarness::new(false).await;
+
+    let (st, sess) = app
+        .request(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/sessions")
+                .header(header::AUTHORIZATION, app.auth_header())
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"name":"readonly-history"}"#))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let sid = sess["id"].as_str().unwrap().to_string();
+    let chat = "5511988880001@s.whatsapp.net";
+
+    app.engine
+        .simulate_connected(&sid, "551100000099", "551100000099@s.whatsapp.net")
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    app.engine
+        .simulate_inbound_message(
+            &sid,
+            softagon_relay::engines::whatsapp::InboundMessage {
+                external_id: "wamid.readonly_1".to_string(),
+                chat_jid: chat.to_string(),
+                chat_lid: None,
+                sender_jid: Some(chat.to_string()),
+                sender_name: Some("Sample Contact".to_string()),
+                sender_phone: Some("5511988880001".to_string()),
+                from_me: false,
+                is_group: false,
+                is_history_sync: false,
+                quoted: None,
+                message_type: "text".to_string(),
+                text_body: Some("hello from fixture".to_string()),
+                caption: None,
+                media: None,
+                timestamp: chrono::Utc::now(),
+            },
+        )
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+    let history_uri = format!("/v1/sessions/{sid}/chats/{chat}/messages?limit=10");
+    let search_uri = format!("/v1/sessions/{sid}/messages/search?q=fixture");
+    let chats_uri = format!("/v1/sessions/{sid}/chats");
+
+    for uri in [&chats_uri, &history_uri, &search_uri] {
+        let (st, _) = app
+            .request(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::UNAUTHORIZED,
+            "missing auth must 401 for {uri}"
+        );
+
+        let (st, _) = app
+            .request(
+                Request::builder()
+                    .uri(uri)
+                    .header(header::AUTHORIZATION, "Bearer wrong-api-key-value")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::UNAUTHORIZED,
+            "invalid auth must 401 for {uri}"
+        );
+    }
+
+    let (st, chats) = app
+        .request(
+            Request::builder()
+                .uri(&chats_uri)
+                .header(header::AUTHORIZATION, app.auth_header())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(
+        chats["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["chat_jid"] == chat)
+    );
+    let count_before = chats["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["chat_jid"] == chat)
+        .unwrap()["message_count"]
+        .as_i64()
+        .unwrap();
+
+    let (st, history) = app
+        .request(
+            Request::builder()
+                .uri(&history_uri)
+                .header(header::AUTHORIZATION, app.auth_header())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(history["chat_jid"], chat);
+    assert!(
+        history["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["text_body"] == "hello from fixture")
+    );
+
+    let (st, search) = app
+        .request(
+            Request::builder()
+                .uri(&search_uri)
+                .header(header::AUTHORIZATION, app.auth_header())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(
+        search["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["text_body"] == "hello from fixture")
+    );
+
+    let (st, empty_q) = app
+        .request(
+            Request::builder()
+                .uri(format!("/v1/sessions/{sid}/messages/search?q="))
+                .header(header::AUTHORIZATION, app.auth_header())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(empty_q["error"], "bad_request");
+
+    let (st, missing) = app
+        .request(
+            Request::builder()
+                .uri("/v1/sessions/sess_missing/chats/5511988880001@s.whatsapp.net/messages")
+                .header(header::AUTHORIZATION, app.auth_header())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert_eq!(missing["error"], "not_found");
+
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        for uri in [
+            format!("/v1/sessions/{sid}/chats/{chat}/messages"),
+            format!("/v1/sessions/{sid}/messages/search"),
+            format!("/v1/sessions/{sid}/chats"),
+        ] {
+            let (st, _) = app
+                .request(
+                    Request::builder()
+                        .method(method)
+                        .uri(&uri)
+                        .header(header::AUTHORIZATION, app.auth_header())
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await;
+            assert_eq!(
+                st,
+                StatusCode::METHOD_NOT_ALLOWED,
+                "{method} {uri} must be rejected as read-only"
+            );
+        }
+    }
+
+    let (st, chats_after) = app
+        .request(
+            Request::builder()
+                .uri(&chats_uri)
+                .header(header::AUTHORIZATION, app.auth_header())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let count_after = chats_after["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["chat_jid"] == chat)
+        .unwrap()["message_count"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(count_before, count_after);
+
+    // Console stays a local static surface and is not folded into the authenticated /v1 API.
+    let console = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/console/")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_ne!(console.status(), StatusCode::UNAUTHORIZED);
+
+    let (st, spec) = app
+        .request(
+            Request::builder()
+                .uri("/openapi.json")
+                .header(header::AUTHORIZATION, app.auth_header())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let history_get = &spec["paths"]["/v1/sessions/{session_id}/chats/{chat_jid}/messages"]["get"];
+    assert!(history_get.is_object());
+    assert!(history_get["responses"]["401"].is_object());
+    assert!(history_get["responses"]["400"].is_object());
+    assert!(history_get["responses"]["404"].is_object());
+    assert!(history_get["post"].is_null());
+    let search_get = &spec["paths"]["/v1/sessions/{session_id}/messages/search"]["get"];
+    assert!(search_get.is_object());
+    assert!(search_get["responses"]["401"].is_object());
+    assert!(search_get["post"].is_null());
 }

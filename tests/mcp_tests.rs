@@ -492,3 +492,185 @@ async fn mcp_agent_workflow_finds_joao_sends_message_and_audits_blocks() {
 
     ct.cancel();
 }
+
+#[tokio::test]
+async fn mcp_read_tools_require_auth_and_do_not_mutate_or_relax_destructive_rules() {
+    let h = McpTestHarness::new(false).await;
+
+    let session = h
+        .service
+        .sessions
+        .create_session("readonly-mcp", Some("en"))
+        .await
+        .unwrap();
+    h.engine
+        .simulate_connected(&session.id, "551100000088", "551100000088@s.whatsapp.net")
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+    let chat = "5511988880002@s.whatsapp.net";
+    h.engine
+        .simulate_inbound_message(
+            &session.id,
+            InboundMessage {
+                external_id: "wamid.readonly_mcp_1".to_string(),
+                chat_jid: chat.to_string(),
+                chat_lid: None,
+                sender_jid: Some(chat.to_string()),
+                sender_name: Some("Sample Contact".to_string()),
+                sender_phone: Some("5511988880002".to_string()),
+                from_me: false,
+                is_group: false,
+                is_history_sync: false,
+                quoted: None,
+                message_type: "text".to_string(),
+                text_body: Some("mcp history fixture".to_string()),
+                caption: None,
+                media: None,
+                timestamp: Utc::now(),
+            },
+        )
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+    let before = h
+        .service
+        .get_chat_messages(&session.id, chat, 30)
+        .await
+        .unwrap();
+    assert_eq!(before.len(), 1);
+
+    let ct = CancellationToken::new();
+    let router = build_mcp_http_router(h.service.clone(), ct.clone());
+
+    let (st_unauth, _) = post_mcp_json(
+        &router,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "list_chats",
+                "arguments": { "session_id": session.id }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st_unauth, StatusCode::UNAUTHORIZED);
+
+    let key = Some("mcp-test-secret-key");
+    let (st_chats, body_chats) = post_mcp_json(
+        &router,
+        key,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "list_chats",
+                "arguments": { "session_id": session.id, "limit": 5 }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st_chats, StatusCode::OK, "list_chats failed: {body_chats}");
+    let chats_text = body_chats["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(chats_text.contains(chat));
+
+    let (st_hist, body_hist) = post_mcp_json(
+        &router,
+        key,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "get_chat_messages",
+                "arguments": { "session_id": session.id, "chat_jid": chat, "limit": 10 }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(
+        st_hist,
+        StatusCode::OK,
+        "get_chat_messages failed: {body_hist}"
+    );
+    let hist_text = body_hist["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(hist_text.contains("mcp history fixture"));
+
+    let (st_search, body_search) = post_mcp_json(
+        &router,
+        key,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "search_messages",
+                "arguments": { "session_id": session.id, "query": "fixture" }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(
+        st_search,
+        StatusCode::OK,
+        "search_messages failed: {body_search}"
+    );
+    let search_text = body_search["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(search_text.contains("mcp history fixture"));
+
+    let after = h
+        .service
+        .get_chat_messages(&session.id, chat, 30)
+        .await
+        .unwrap();
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after[0].id, before[0].id);
+
+    let (st_logout, body_logout) = post_mcp_json(
+        &router,
+        key,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "logout_session",
+                "arguments": { "session_id": session.id, "confirm": true }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st_logout, StatusCode::OK);
+    assert_eq!(body_logout["result"]["isError"], Value::Bool(true));
+
+    let (st_delete, body_delete) = post_mcp_json(
+        &router,
+        key,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "delete_session",
+                "arguments": { "session_id": session.id, "confirm": true }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(st_delete, StatusCode::OK);
+    assert_eq!(body_delete["result"]["isError"], Value::Bool(true));
+
+    ct.cancel();
+}
