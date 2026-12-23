@@ -1235,57 +1235,20 @@ impl SessionManager {
         &self,
         url: &str,
     ) -> Result<(Bytes, Option<String>, Option<String>), SessionError> {
-        let parsed = reqwest::Url::parse(url.trim())
-            .map_err(|e| SessionError::BadRequest(format!("invalid media_url: {e}")))?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(SessionError::BadRequest(
-                "media_url must use http:// or https://".into(),
-            ));
-        }
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(20))
-            .build()
-            .map_err(|e| SessionError::BadRequest(format!("http client error: {e}")))?;
-        let resp =
-            client.get(parsed.clone()).send().await.map_err(|e| {
-                SessionError::BadRequest(format!("failed to download media_url: {e}"))
-            })?;
-        if !resp.status().is_success() {
-            return Err(SessionError::BadRequest(format!(
-                "media_url returned HTTP {}",
-                resp.status().as_u16()
-            )));
-        }
-        if let Some(len) = resp.content_length()
-            && len as usize > self.config.media_max_upload_bytes
-        {
-            return Err(SessionError::BadRequest(format!(
-                "media_url payload exceeds max size of {} bytes",
-                self.config.media_max_upload_bytes
-            )));
-        }
-        let content_type = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.split(';').next().unwrap_or(s).trim().to_string())
-            .filter(|s| !s.is_empty());
-        let filename = parsed
+        let fetched = crate::core::safe_http::fetch_public_url(
+            url,
+            std::time::Duration::from_secs(20),
+            self.config.media_max_upload_bytes,
+        )
+        .await
+        .map_err(|e| SessionError::BadRequest(e.to_string()))?;
+        let filename = fetched
+            .final_url
             .path_segments()
             .and_then(|mut s| s.next_back())
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| SessionError::BadRequest(format!("failed to read media_url body: {e}")))?;
-        if bytes.len() > self.config.media_max_upload_bytes {
-            return Err(SessionError::BadRequest(format!(
-                "media_url payload exceeds max size of {} bytes",
-                self.config.media_max_upload_bytes
-            )));
-        }
-        Ok((bytes, content_type, filename))
+        Ok((fetched.bytes, fetched.content_type, filename))
     }
 
     pub async fn request_transcription(

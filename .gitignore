@@ -5,6 +5,12 @@ Cargo.lock.bak
 .env
 .env.*
 !.env.example
+env.backup
+env.antes-da-troca
+*.env.bak
+*.bak
+*.key
+*.pem
 /compose.override.yaml
 /whatsapp-files
 /integrations/file-drop/.venv
