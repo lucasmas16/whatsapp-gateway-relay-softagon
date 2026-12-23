@@ -3,7 +3,13 @@
 /console/dist
 Cargo.lock.bak
 .env
-.env.local
+.env.*
+!.env.example
+/compose.override.yaml
+/whatsapp-files
+/integrations/file-drop/.venv
+/integrations/file-drop/**/__pycache__/
+/integrations/file-drop/.pytest_cache
 /data
 *.db
 *.db-shm
