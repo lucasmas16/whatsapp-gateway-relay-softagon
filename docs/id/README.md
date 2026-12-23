@@ -116,6 +116,9 @@ Authorization: Bearer <RELAY_API_KEY>
 | `POST` | `/v1/sessions/{id}/messages/text` | Kirim teks (mendukung `Idempotency-Key`) |
 | `POST` | `/v1/sessions/{id}/messages/media` | Kirim gambar, video, audio, atau dokumen |
 | `GET` | `/v1/messages/{id}` | Ambil status & metadata pesan |
+| `GET` | `/v1/sessions/{id}/chats` | Daftar percakapan (hanya-baca) |
+| `GET` | `/v1/sessions/{id}/chats/{chat_jid}/messages` | Baca riwayat tersimpan (hanya-baca; MCP `get_chat_messages`) |
+| `GET` | `/v1/sessions/{id}/messages/search` | Cari pesan tersimpan (hanya-baca; MCP `search_messages`) |
 | `GET` / `POST` | `/v1/messages/{id}/transcription` | Ambil atau ulangi transkripsi Whisper |
 | `GET` / `POST` | `/v1/webhooks` | Daftar atau buat langganan webhook |
 | `GET` / `PATCH` / `DELETE` | `/v1/webhooks/{id}` | Periksa, ubah, atau hapus webhook |
@@ -134,11 +137,13 @@ Header pada setiap pengiriman (**at-least-once** dengan exponential backoff + ji
 - `X-Relay-Timestamp`: timestamp Unix dalam detik
 - `X-Relay-Signature`: `sha256=<hex(HMAC-SHA256(secret, "{timestamp}.{raw_body}"))>`
 
+Jika event `message.received` atau `message.sent` membawa media, `data` juga menyertakan `mime_type`, `filename`, `size` (bita), `media_id`, dan `caption`. Nilai yang tidak ada tetap `null`. Langganan default adalah `message.received`, `message.sent`, dan `session.disconnected`; berlangganan `message.transcription.completed` / `message.transcription.failed` (atau `*`) untuk menerima transkripsi.
+
 ---
 
 ## 5. Transkripsi Lokal (Whisper) & Penyimpanan S3
 
-- **Pesan Suara:** didekode murni dalam Rust (Symphonia + `symphonia-opus` + Rubato 16 kHz mono, tanpa FFmpeg) dan ditranskripsi secara lokal dengan `whisper.cpp` (model `base` multibahasa, dimuat sesuai permintaan dan dibongkar setelah idle).
+- **Pesan Suara:** didekode murni dalam Rust (Symphonia + `symphonia-opus` + Rubato 16 kHz mono, tanpa FFmpeg) dan ditranskripsi secara lokal dengan `whisper.cpp` (model `base` multibahasa, dimuat sesuai permintaan dan dibongkar setelah idle). Audio masuk, termasuk pesan suara di chat dengan diri sendiri pada akun yang tertaut, masuk antrean secara otomatis. Berlangganan `message.transcription.completed` (atau `*`) untuk menerima transkripsi bersama `message_id`, `chat_jid`, `from_me`, dan `source`.
 - **S3 / R2 / MinIO:** atur `MEDIA_STORAGE=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, dan `S3_ENDPOINT_URL`.
 
 ---
@@ -180,7 +185,7 @@ Softagon Relay menyertakan **MCP Server (Model Context Protocol)** Rust native b
 - **Tautan Pairing Sementara (`/pair/{token}`):** `POST /v1/sessions/{id}/pair-link` (atau MCP `create_pairing_link`) membuka **QR Code** tanpa login atau mengekspos `RELAY_API_KEY`, memperbarui otomatis siklus QR hingga 10 menit, serta menyediakan `qr.png` dan **kode 8 karakter** (`POST /v1/sessions/{id}/pair-code` / MCP `request_pair_code`).
 - **Webhook Bearer & Header Kustom:** kirim `bearer_token` atau `auth_header_name`/`auth_header_value` pada `POST`/`PATCH /v1/webhooks`. Respons `401`/`403` langsung menghentikan percobaan ulang.
 - **Konteks Percakapan Lengkap:** mencakup `sender_name`, `sender_phone` (termasuk resolusi `@lid`), balasan tim dari ponsel (`from_me: true`, `source: "device_sync"`), timestamp asli tanpa memicu webhook saat `is_history_sync`, serta pesan `sticker`, `reaction`, `location`, dan `contact`.
-- **Alat MCP, Endpoint REST & Pembaruan Mesin (`v0.4.0`–`v0.4.15`):** `reply_to_message_id`, `send_reaction`, `send_chat_presence`, `archive_chat`, `subscribe_presence`, `as_voice_note` (PTT), `sticker`, `send_location`, `send_contact`, `edit_message`, `revoke_message`, direktori kontak persisten (`list_contacts`, `save_contact`, `sync_contacts` dengan sinkronisasi bersih pasca-pairing), `check_whatsapp`, `get_profile_picture`, `list_groups` (dengan daftar peserta lengkap), `get_group_info`, `GET /v1/media/{media_id}`, `MEDIA_RETENTION_DAYS`, backup ganda `softagon-relay backup`, metrik Prometheus `GET /v1/metrics`, peringatan `session.disconnected`, migrasi otomatis riwayat `@lid`, fallback SQLite `quoted.text`, penggabungan pesan beruntun `WEBHOOK_COALESCE_SECONDS` (default global `0`; `4s` di kit Grok Bot), tautan `/pair/{token}` persisten di SQLite setelah restart (hash SHA-256 + header keamanan), versi terlihat di `/v1/health` & UI, pesan error terlokalisasi di 10 bahasa, halaman `/console/mcp` khusus, mesin **`whatsapp-rust 0.8.0`** dengan dukungan penuh **WhatsApp Business / Coexistence**, biner natif terverifikasi SHA-256 untuk **`linux-x86_64` & `linux-arm64`** (Whisper portabel `GGML_NATIVE=OFF` + Konsol tertanam), `RELAY_API_KEY_FILE` (`chmod 600` / Docker secrets), dan `RELAY_ENV_FILE`.
+- **Alat MCP, Endpoint REST & Pembaruan Mesin (`v0.4.0`–`v0.5.0`):** `reply_to_message_id`, `send_reaction`, `send_chat_presence`, `archive_chat`, `subscribe_presence`, `as_voice_note` (PTT), `sticker`, `send_location`, `send_contact`, `edit_message`, `revoke_message`, direktori kontak persisten (`list_contacts`, `save_contact`, `sync_contacts` dengan sinkronisasi bersih pasca-pairing), `check_whatsapp`, `get_profile_picture`, `list_groups` (dengan daftar peserta lengkap), `get_group_info`, `GET /v1/media/{media_id}`, `MEDIA_RETENTION_DAYS`, backup ganda `softagon-relay backup`, metrik Prometheus `GET /v1/metrics`, peringatan `session.disconnected`, migrasi otomatis riwayat `@lid`, fallback SQLite `quoted.text`, penggabungan pesan beruntun `WEBHOOK_COALESCE_SECONDS` (default global `0`; `4s` di kit Grok Bot), tautan `/pair/{token}` persisten di SQLite setelah restart (hash SHA-256 + header keamanan), versi terlihat di `/v1/health` & UI, pesan error terlokalisasi di 10 bahasa, halaman `/console/mcp` khusus, mesin **`whatsapp-rust 0.8.0`** dengan dukungan penuh **WhatsApp Business / Coexistence**, biner natif terverifikasi SHA-256 untuk **`linux-x86_64` & `linux-arm64`** (Whisper portabel `GGML_NATIVE=OFF` + Konsol tertanam), `RELAY_API_KEY_FILE` (`chmod 600` / Docker secrets), dan `RELAY_ENV_FILE`.
 
 ---
 

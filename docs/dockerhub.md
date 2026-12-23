@@ -51,7 +51,7 @@ Measured across **8 continuous hours** of real production traffic (**2026-11-27/
 ```yaml
 services:
   relay:
-    image: softagon/relay:0.4.15
+    image: softagon/relay:0.5.0
     container_name: softagon-relay
     restart: unless-stopped
     ports:
@@ -89,7 +89,9 @@ volumes:
 
 | Tag | Architecture | Description |
 |---|---|---|
-| `latest` | `linux/amd64` | Latest stable release (`0.4.15`) |
+| `latest` | `linux/amd64` | Latest stable release (`0.5.0`) |
+| `0.5` | `linux/amd64` | Latest `0.5.x` release |
+| `0.5.0` | `linux/amd64` | Media metadata on `message.received` / `message.sent` (`mime_type`, `filename`, `size`, `media_id`, `caption`); self-chat Whisper queue plus `chat_jid` / `from_me` / `source` on transcription webhooks; authenticated read-only `GET /v1/sessions/{id}/chats/{chat_jid}/messages` and `GET /v1/sessions/{id}/messages/search` |
 | `0.4` | `linux/amd64` | Latest `0.4.x` release |
 | `0.4.15` | `linux/amd64` | Persisted chat archive state (`GET /v1/sessions/{id}/chats/{chat_jid}/archive`, `GET /v1/sessions/{id}/chats`, `archived` in MCP `list_chats`), CWD-only `.env` loading (prevents `conflict=replaced` parent `.env` hijack), automated MCP/webhook parity CI checks, Console `30` MCP count fix & updated OpenAPI/Grok Bot/`llms.txt`/E2E |
 | `0.4.14` | `linux/amd64` | Archive & unarchive WhatsApp chats via App State Sync (`POST /v1/sessions/{id}/chats/archive`, MCP `archive_chat` — 30 tools, webhook `chat.archived` — 12 event types) + 10-locale Console & docs parity |
@@ -137,6 +139,9 @@ All `/v1/*` routes except `GET /v1/health` require `Authorization: Bearer <RELAY
 | `POST` | `/v1/sessions/{session_id}/messages/text` | Send text message (supports `Idempotency-Key` & BR/MX/AR mobile resolution) |
 | `POST` | `/v1/sessions/{session_id}/messages/media` | Send image, video, audio, or document |
 | `GET` | `/v1/messages/{message_id}` | Retrieve message status & metadata |
+| `GET` | `/v1/sessions/{session_id}/chats` | List conversations (read-only; includes persisted `archived` state) |
+| `GET` | `/v1/sessions/{session_id}/chats/{chat_jid}/messages` | Read persisted chat history (read-only; MCP `get_chat_messages`) |
+| `GET` | `/v1/sessions/{session_id}/messages/search` | Search persisted messages (read-only; MCP `search_messages`) |
 | `GET` / `POST` | `/v1/messages/{message_id}/transcription` | Fetch or retry voice-note transcription |
 | `GET` / `POST` | `/v1/webhooks` | List or create webhook subscriptions |
 | `GET` / `PATCH` / `DELETE` | `/v1/webhooks/{webhook_id}` | Inspect, update, or remove a webhook |

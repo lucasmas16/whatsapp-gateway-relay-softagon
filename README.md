@@ -106,6 +106,8 @@ Tools exposed: `list_sessions`, `create_session`, `create_pairing_link` (zero-lo
 
 Authenticated read-only REST equivalents for remote agents: `GET /v1/sessions/{id}/chats`, `GET /v1/sessions/{id}/chats/{chat_jid}/messages`, and `GET /v1/sessions/{id}/messages/search?q=`. These routes reuse `Authorization: Bearer <RELAY_API_KEY>` and reject mutating methods. MCP Streamable HTTP stays loopback-only.
 
+Webhook `message.received` / `message.sent` payloads include `mime_type`, `filename`, `size`, `media_id`, and `caption` when media exists. Local Whisper also transcribes self-chat voice notes; `message.transcription.completed` / `.failed` add `chat_jid`, `from_me`, and `source`. Default webhook subscriptions omit transcription events — subscribe explicitly or use `*`.
+
 > **Using Grok Bot?** Import our official **[1-Click Grok Bot Template](https://x.ai/bot/Xe4LpCGaepuE-J2BYH363)** (or copy [`integrations/grok-bot/TEMPLATE.md`](integrations/grok-bot/TEMPLATE.md)) and follow the **[Grok Bot Integration Guide](docs/grok-bot.md)** — zero-login `/pair/{token}` QR pairing, direct `bearer_token` routine webhooks with `session.disconnected` alerts, `WEBHOOK_COALESCE_SECONDS=4` (global default `0` for zero-latency APIs; `4s` in Grok Bot kit to coalesce rapid client message bursts and preserve hourly routine quotas), HTTP `429 Retry-After`, automatic `@lid` history migration, and dynamic `RELAY_HOME` persistence.
 
 ---

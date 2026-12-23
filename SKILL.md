@@ -4,7 +4,7 @@ description: Install, configure, verify, and pair Softagon Relay — a free, ope
 homepage: https://relay.softagon.app
 repository: https://github.com/SoftagonSistemas/whatsapp-gateway-relay-softagon
 license: Apache-2.0
-version: "0.4.15"
+version: "0.5.0"
 ---
 
 # Softagon Relay — Agent Install & Setup Skill

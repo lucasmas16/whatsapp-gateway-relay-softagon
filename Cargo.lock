@@ -2959,7 +2959,7 @@ dependencies = [
 
 [[package]]
 name = "softagon-relay"
-version = "0.4.15"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "async-trait",

@@ -1,7 +1,7 @@
 {
   "name": "softagon-relay-site",
   "description": "Official landing page for Softagon Relay — built with Astro and Fellow Framework (@fellowframework/astro).",
-  "version": "0.4.15",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
