@@ -8,6 +8,9 @@ The native binary is **the exact same single executable** shipped inside the off
 - **Embedded 10-language Web Console (`/console`)** via `rust-embed` (no Node.js/Bun required)
 - **Embedded SQLite (WAL)** with migrations and dual-DB hot backup (`relay.db` + `whatsapp-sessions.db`)
 - **OpenAPI 3.2.1** (`/openapi.json`, `/openapi.yaml`, `/docs`), **HMAC-SHA256 webhooks**, **Local/S3/R2/MinIO media**, and **native MCP Server (30 tools, STDIO & Streamable HTTP)**
+- **Read-only REST history** for remote agents: `GET /v1/sessions/{id}/chats`, `GET /v1/sessions/{id}/chats/{chat_jid}/messages`, `GET /v1/sessions/{id}/messages/search?q=`
+- **Webhook media fields** on `message.received` / `message.sent`: `mime_type`, `filename`, `size`, `media_id`, `caption`
+- **Self-chat voice notes** queued for local Whisper; subscribe to `message.transcription.completed` / `.failed` (default webhook events omit them). Payloads include `chat_jid`, `from_me`, and `source`
 - **Minimal OS requirements:** standard glibc Linux (Debian 12+, Ubuntu 22.04/24.04+, Fedora, Arch — links only `libc`, `libm`, `libgcc_s`, `libstdc++6`; uses `rustls`, no OpenSSL or SQLite packages needed)
 
 ---
@@ -105,7 +108,7 @@ chmod 600 "$RELAY_HOME/.env"
 
 > **Using `v0.4.12`?** Replace `RELAY_API_KEY_FILE=...` with `RELAY_API_KEY=$(cat "$RELAY_HOME/.api_key")` inside `$RELAY_HOME/.env` (still `chmod 600`, never printed to stdout) and `source "$RELAY_HOME/.env"` before starting.
 >
-> **⚠️ Critical — Parent `.env` Inheritance (`conflict=replaced`):** When `RELAY_ENV_FILE` is not set, `softagon-relay` loads `.env` via `dotenvy`, which **walks up parent directories**. Starting a test or staging copy inside a subfolder of your production directory (e.g., `$RELAY_HOME/test/`) will silently load the parent `$RELAY_HOME/.env`, open the production `DATA_DIR` / `whatsapp-sessions.db`, and kick the live session with `conflict=replaced` (even while `/v1/health` may briefly still report connected). Always isolate any second/test instance in a sibling directory outside `$RELAY_HOME` **and** pass an explicit `RELAY_ENV_FILE=/path/to/test/.env` with its own `DATA_DIR`, `RELAY_DATABASE_PATH`, `WHATSAPP_DATABASE_PATH`, `APP_PORT`, and `MCP_HTTP_PORT`.
+> **⚠️ Critical — `.env` isolation (`conflict=replaced`):** When `RELAY_ENV_FILE` is not set, `softagon-relay` loads **only** `./.env` in the current working directory (it does not walk parent directories). A second/test instance that still shares the production `DATA_DIR` / `whatsapp-sessions.db` can kick the live session with `conflict=replaced` (even while `/v1/health` may briefly still report connected). Always isolate any second/test instance in a sibling directory outside `$RELAY_HOME` **and** pass an explicit `RELAY_ENV_FILE=/path/to/test/.env` with its own `DATA_DIR`, `RELAY_DATABASE_PATH`, `WHATSAPP_DATABASE_PATH`, `APP_PORT`, and `MCP_HTTP_PORT`.
 
 ### Whisper Memory & Egress Proxy Notes
 

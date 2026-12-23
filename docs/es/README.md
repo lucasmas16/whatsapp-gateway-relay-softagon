@@ -116,6 +116,9 @@ Authorization: Bearer <RELAY_API_KEY>
 | `POST` | `/v1/sessions/{id}/messages/text` | Enviar texto (soporta `Idempotency-Key` y resolución móvil BR/MX/AR) |
 | `POST` | `/v1/sessions/{id}/messages/media` | Enviar imagen, video, audio o documento |
 | `GET` | `/v1/messages/{id}` | Consultar estado/detalles del mensaje |
+| `GET` | `/v1/sessions/{id}/chats` | Listar conversaciones (solo lectura) |
+| `GET` | `/v1/sessions/{id}/chats/{chat_jid}/messages` | Leer historial persistido (solo lectura; MCP `get_chat_messages`) |
+| `GET` | `/v1/sessions/{id}/messages/search` | Buscar mensajes persistidos (solo lectura; MCP `search_messages`) |
 | `GET` / `POST` | `/v1/messages/{id}/transcription` | Consultar o reintentar transcripción Whisper |
 | `GET` / `POST` | `/v1/webhooks` | Listar o crear webhooks |
 | `GET` / `PATCH` / `DELETE` | `/v1/webhooks/{id}` | Inspeccionar, actualizar o eliminar webhook |
@@ -134,11 +137,13 @@ Cabeceras en cada entrega (**at-least-once** con backoff exponencial + jitter):
 - `X-Relay-Timestamp`: marca de tiempo Unix en segundos
 - `X-Relay-Signature`: `sha256=<hex(HMAC-SHA256(secret, "{timestamp}.{raw_body}"))>`
 
+Cuando un evento `message.received` o `message.sent` incluye medios, `data` también trae `mime_type`, `filename`, `size` (bytes), `media_id` y `caption`. Los valores ausentes quedan en `null`. La suscripción predeterminada es `message.received`, `message.sent` y `session.disconnected`; suscríbete a `message.transcription.completed` / `message.transcription.failed` (o `*`) para recibir transcripciones.
+
 ---
 
 ## 5. Transcripción Local (Whisper) y Almacenamiento S3
 
-- **Notas de voz:** decodificadas en Rust puro (Symphonia + `symphonia-opus` + Rubato 16 kHz mono, sin FFmpeg) y transcritas localmente con `whisper.cpp` (modelo `base` multilingüe con carga diferida y descarga automática por inactividad).
+- **Notas de voz:** decodificadas en Rust puro (Symphonia + `symphonia-opus` + Rubato 16 kHz mono, sin FFmpeg) y transcritas localmente con `whisper.cpp` (modelo `base` multilingüe con carga diferida y descarga automática por inactividad). El audio entrante, incluidas las notas de voz del chat consigo mismo de la cuenta vinculada, entra en la cola automáticamente. Suscríbete a `message.transcription.completed` (o `*`) para recibir la transcripción junto con `message_id`, `chat_jid`, `from_me` y `source`.
 - **S3 / R2 / MinIO:** configura `MEDIA_STORAGE=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` y `S3_ENDPOINT_URL`.
 
 ---
@@ -180,7 +185,7 @@ Softagon Relay incluye un **MCP Server (Model Context Protocol)** nativo en Rust
 - **Enlace temporal de vinculación (`/pair/{token}`):** `POST /v1/sessions/{id}/pair-link` (o MCP `create_pairing_link`) abre el **código QR** sin pedir `RELAY_API_KEY`, renueva automáticamente ciclos expirados hasta 10 minutos e incluye `qr.png` nativo y **código de 8 caracteres** (`POST /v1/sessions/{id}/pair-code` / MCP `request_pair_code`).
 - **Webhooks con Bearer o cabecera personalizada:** pasa `bearer_token` o `auth_header_name`/`auth_header_value` en `POST`/`PATCH /v1/webhooks` para conectar directo a rutinas sin proxy. Las respuestas `401`/`403` detienen los reintentos.
 - **Contexto completo de atención:** incluye `sender_name`, `sender_phone` (resuelto incluso para `@lid`), respuestas enviadas desde el móvil del equipo (`from_me: true`, `source: "device_sync"`), marca de tiempo real sin alertas por `is_history_sync`, además de `sticker`, `reaction`, `location` y `contact`.
-- **Herramientas MCP, endpoints REST y mejoras del motor (`v0.4.0`–`v0.4.15`):** `reply_to_message_id`, `send_reaction`, `send_chat_presence`, `archive_chat`, `subscribe_presence`, `as_voice_note` (PTT), `sticker`, `send_location`, `send_contact`, `edit_message`, `revoke_message`, directorio persistente de contactos (`list_contacts`, `save_contact`, `sync_contacts` con sincronización limpia post-vinculación), `check_whatsapp`, `get_profile_picture`, `list_groups` (con participantes completos), `get_group_info`, `GET /v1/media/{media_id}`, `MEDIA_RETENTION_DAYS`, respaldo doble `softagon-relay backup`, métricas Prometheus `GET /v1/metrics`, alertas `session.disconnected`, migración automática de historial `@lid`, fallback SQLite para `quoted.text`, agrupación de ráfagas `WEBHOOK_COALESCE_SECONDS` (predeterminado global `0`; `4s` en el kit Grok Bot), enlaces `/pair/{token}` persistentes en SQLite tras reinicios (hash SHA-256 + cabeceras de seguridad), versión visible en `/v1/health` e interfaz, errores localizados en los 10 idiomas, referencia `/console/mcp` dedicada, **`whatsapp-rust 0.8.0`** con soporte completo para **WhatsApp Business / Coexistence**, binarios nativos verificados con SHA-256 para **`linux-x86_64` y `linux-arm64`** (Whisper portátil `GGML_NATIVE=OFF` + Consola integrados), `RELAY_API_KEY_FILE` (`chmod 600` / Docker secrets) y `RELAY_ENV_FILE`.
+- **Herramientas MCP, endpoints REST y mejoras del motor (`v0.4.0`–`v0.5.0`):** `reply_to_message_id`, `send_reaction`, `send_chat_presence`, `archive_chat`, `subscribe_presence`, `as_voice_note` (PTT), `sticker`, `send_location`, `send_contact`, `edit_message`, `revoke_message`, directorio persistente de contactos (`list_contacts`, `save_contact`, `sync_contacts` con sincronización limpia post-vinculación), `check_whatsapp`, `get_profile_picture`, `list_groups` (con participantes completos), `get_group_info`, `GET /v1/media/{media_id}`, `MEDIA_RETENTION_DAYS`, respaldo doble `softagon-relay backup`, métricas Prometheus `GET /v1/metrics`, alertas `session.disconnected`, migración automática de historial `@lid`, fallback SQLite para `quoted.text`, agrupación de ráfagas `WEBHOOK_COALESCE_SECONDS` (predeterminado global `0`; `4s` en el kit Grok Bot), enlaces `/pair/{token}` persistentes en SQLite tras reinicios (hash SHA-256 + cabeceras de seguridad), versión visible en `/v1/health` e interfaz, errores localizados en los 10 idiomas, referencia `/console/mcp` dedicada, **`whatsapp-rust 0.8.0`** con soporte completo para **WhatsApp Business / Coexistence**, binarios nativos verificados con SHA-256 para **`linux-x86_64` y `linux-arm64`** (Whisper portátil `GGML_NATIVE=OFF` + Consola integrados), `RELAY_API_KEY_FILE` (`chmod 600` / Docker secrets) y `RELAY_ENV_FILE`.
 
 ---
 

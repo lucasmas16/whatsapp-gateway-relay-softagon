@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: softagon/relay:0.4.15
+    image: softagon/relay:0.5.0
     container_name: softagon-relay
     restart: unless-stopped
     env_file:

@@ -8,18 +8,24 @@ All notable changes to **Softagon Relay** are documented in this file, following
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-23
+
 ### Added — Media metadata on message webhooks
 - **`message.received` / `message.sent` payloads:** when inbound or API-sent media exists, webhook `data` now includes `mime_type`, `filename`, `size` (bytes), `media_id`, and `caption`. Existing fields stay in place; missing values remain `null`.
 
 ### Added — Audio transcription webhook context, including self-chat
 - **Self-chat voice notes:** inbound audio is still transcribed automatically; audio and voice notes in the paired account's own chat (`from_me`, `source: "device_sync"`) are now queued for local Whisper as well.
 - **Additive `message.transcription.completed` / `message.transcription.failed` payloads:** keep `message_id` and the existing `transcription` / `status` / `error` fields, and also include `chat_jid`, `from_me`, and `source` so consumers can route the transcript without a second lookup.
-- Whisper model files stay operator-selected (`tiny|base|small|medium|large`) and are loaded from `TRANSCRIPTION_MODEL_DIR`; this change does not download a new model at runtime.
+- Whisper model files stay operator-selected (`tiny|base|small|medium|large`) and are loaded from `TRANSCRIPTION_MODEL_DIR`. This release does not add a new model; a missing model file is still downloaded on first use, as before.
+- Default webhook subscriptions remain `message.received`, `message.sent`, and `session.disconnected`. Subscribe to `message.transcription.completed` / `message.transcription.failed` (or `*`) to receive transcripts.
 
 ### Added — Read-only chat history over REST
 - **`GET /v1/sessions/{session_id}/chats/{chat_jid}/messages`:** authenticated, read-only chat history (messages + voice-note transcriptions). Matches MCP `get_chat_messages`.
 - **`GET /v1/sessions/{session_id}/messages/search`:** authenticated, read-only message search. Matches MCP `search_messages`.
 - Existing MCP tools `list_chats`, `get_chat_messages`, and `search_messages` stay read-only. Destructive MCP tools remain blocked unless `MCP_ALLOW_DESTRUCTIVE=true` and `confirm: true`.
+
+### Fixed — CWD-only `.env` documentation
+- Agent and operator docs now match the `v0.4.15` runtime: when `RELAY_ENV_FILE` is unset, Relay loads only `./.env` in the current working directory and does not walk parent directories.
 
 ---
 
