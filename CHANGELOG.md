@@ -6,6 +6,13 @@ All notable changes to **Softagon Relay** are documented in this file, following
 
 ---
 
+## [Unreleased]
+
+### Added — Media metadata on message webhooks
+- **`message.received` / `message.sent` payloads:** when inbound or API-sent media exists, webhook `data` now includes `mime_type`, `filename`, `size` (bytes), `media_id`, and `caption`. Existing fields stay in place; missing values remain `null`.
+
+---
+
 ## [0.4.15] — 2026-12-06
 
 ### Added — Persisted Chat Archive State & Read Endpoints
