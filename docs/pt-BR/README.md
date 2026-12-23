@@ -155,7 +155,7 @@ Cabeçalhos enviados em cada entrega (**at-least-once** com backoff exponencial 
 
 ## 5. Transcrição Local (Whisper) e Storage S3
 
-- **Áudios:** decodificados em Rust puro (Symphonia + `symphonia-opus` + Rubato 16 kHz mono, sem FFmpeg) e transcritos localmente com `whisper.cpp` (modelo `base` multilíngue carregado sob demanda e descarregado após inatividade).
+- **Áudios:** decodificados em Rust puro (Symphonia + `symphonia-opus` + Rubato 16 kHz mono, sem FFmpeg) e transcritos localmente com `whisper.cpp` (modelo `base` multilíngue carregado sob demanda e descarregado após inatividade). Áudios recebidos, inclusive notas de voz no chat consigo mesmo da conta pareada, entram na fila automaticamente. Inscreva-se em `message.transcription.completed` (ou `*`) para receber a transcrição junto com `message_id`, `chat_jid`, `from_me` e `source`. Os campos já existentes do payload permanecem iguais.
 - **Mídia S3/R2/MinIO:** defina `MEDIA_STORAGE=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` e `S3_ENDPOINT_URL`.
 
 ---

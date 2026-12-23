@@ -9,6 +9,7 @@ use crate::config::TranscriptionConfig;
 use crate::core::events::EventBus;
 use crate::core::queue::TranscriptionQueue;
 use crate::storage::database::Database;
+use crate::storage::database::messages::MessageRecord;
 use crate::storage::database::transcriptions::{TranscriptionJobRecord, UpsertTranscription};
 use crate::storage::media::MediaStorage;
 use crate::transcription::audio::decode_and_resample_to_16k_mono;
@@ -120,6 +121,7 @@ impl TranscriptionWorkerPool {
         }
 
         let processing_ms = started.elapsed().as_millis() as i64;
+        let context = self.message_webhook_context(&job.message_id).await;
 
         match outcome {
             Ok((duration_ms, output)) => {
@@ -159,10 +161,13 @@ impl TranscriptionWorkerPool {
                     .publish(
                         "message.transcription.completed",
                         &job.session_id,
-                        serde_json::json!({
-                            "message_id": job.message_id,
-                            "transcription": payload,
-                        }),
+                        transcription_event_payload(
+                            &job.message_id,
+                            &context,
+                            Some(payload),
+                            None,
+                            None,
+                        ),
                     )
                     .await;
             }
@@ -196,14 +201,23 @@ impl TranscriptionWorkerPool {
                     .publish(
                         "message.transcription.failed",
                         &job.session_id,
-                        serde_json::json!({
-                            "message_id": job.message_id,
-                            "status": status,
-                            "error": err_msg,
-                        }),
+                        transcription_event_payload(
+                            &job.message_id,
+                            &context,
+                            None,
+                            Some(status),
+                            Some(err_msg.as_str()),
+                        ),
                     )
                     .await;
             }
+        }
+    }
+
+    async fn message_webhook_context(&self, message_id: &str) -> MessageWebhookContext {
+        match self.db.get_message(message_id).await {
+            Ok(Some(message)) => MessageWebhookContext::from_message(&message),
+            _ => MessageWebhookContext::default(),
         }
     }
 
@@ -250,4 +264,67 @@ impl TranscriptionWorkerPool {
 
         Ok((decoded.duration_ms, output))
     }
+}
+
+#[derive(Debug, Clone, Default)]
+struct MessageWebhookContext {
+    chat_jid: Option<String>,
+    from_me: Option<bool>,
+    source: Option<String>,
+}
+
+impl MessageWebhookContext {
+    fn from_message(message: &MessageRecord) -> Self {
+        let metadata: serde_json::Value =
+            serde_json::from_str(&message.metadata_json).unwrap_or_else(|_| serde_json::json!({}));
+        let from_me = metadata
+            .get("from_me")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(message.direction == "outbound");
+        let source = metadata
+            .get("source")
+            .and_then(|value| value.as_str())
+            .map(ToString::to_string)
+            .unwrap_or_else(|| {
+                if from_me {
+                    "device_sync".to_string()
+                } else {
+                    "contact".to_string()
+                }
+            });
+        Self {
+            chat_jid: Some(message.chat_jid.clone()),
+            from_me: Some(from_me),
+            source: Some(source),
+        }
+    }
+}
+
+/// Builds the transcription webhook `data` object. Existing fields stay in place;
+/// `chat_jid`, `from_me`, and `source` are additive so current consumers keep working.
+fn transcription_event_payload(
+    message_id: &str,
+    context: &MessageWebhookContext,
+    transcription: Option<TranscriptionResult>,
+    status: Option<&str>,
+    error: Option<&str>,
+) -> serde_json::Value {
+    let mut data = serde_json::json!({
+        "message_id": message_id,
+        "chat_jid": context.chat_jid,
+        "from_me": context.from_me,
+        "source": context.source,
+    });
+    if let Some(obj) = data.as_object_mut() {
+        if let Some(payload) = transcription {
+            obj.insert("transcription".to_string(), serde_json::json!(payload));
+        }
+        if let Some(status) = status {
+            obj.insert("status".to_string(), serde_json::json!(status));
+        }
+        if let Some(error) = error {
+            obj.insert("error".to_string(), serde_json::json!(error));
+        }
+    }
+    data
 }

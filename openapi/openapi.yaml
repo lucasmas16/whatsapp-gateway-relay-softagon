@@ -1327,4 +1327,4 @@ components:
           format: date-time
         data:
           type: object
-          description: Event-specific payload. For message.received and message.sent media events, includes mime_type, filename, size (bytes), media_id, and caption when those values exist.
+          description: Event-specific payload. For message.received and message.sent media events, includes mime_type, filename, size (bytes), media_id, and caption when those values exist. Transcription events keep message_id and transcription/status/error, and also include chat_jid, from_me, and source.
