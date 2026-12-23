@@ -116,6 +116,9 @@ Authorization: Bearer <RELAY_API_KEY>
 | `POST` | `/v1/sessions/{id}/messages/text` | Send text (supports `Idempotency-Key` & BR/MX/AR mobile JID resolution) |
 | `POST` | `/v1/sessions/{id}/messages/media` | Send image, video, audio, or document |
 | `GET` | `/v1/messages/{id}` | Retrieve message status & metadata |
+| `GET` | `/v1/sessions/{id}/chats` | List recent conversations (read-only) |
+| `GET` | `/v1/sessions/{id}/chats/{chat_jid}/messages` | Read persisted chat history (read-only; MCP `get_chat_messages`) |
+| `GET` | `/v1/sessions/{id}/messages/search` | Search persisted messages (read-only; MCP `search_messages`) |
 | `GET` / `POST` | `/v1/messages/{id}/transcription` | Retrieve or retry Whisper transcription |
 | `GET` / `POST` | `/v1/webhooks` | List or create webhook subscriptions |
 | `GET` / `PATCH` / `DELETE` | `/v1/webhooks/{id}` | Inspect, update, or delete a webhook |

@@ -16,6 +16,11 @@ All notable changes to **Softagon Relay** are documented in this file, following
 - **Additive `message.transcription.completed` / `message.transcription.failed` payloads:** keep `message_id` and the existing `transcription` / `status` / `error` fields, and also include `chat_jid`, `from_me`, and `source` so consumers can route the transcript without a second lookup.
 - Whisper model files stay operator-selected (`tiny|base|small|medium|large`) and are loaded from `TRANSCRIPTION_MODEL_DIR`; this change does not download a new model at runtime.
 
+### Added — Read-only chat history over REST
+- **`GET /v1/sessions/{session_id}/chats/{chat_jid}/messages`:** authenticated, read-only chat history (messages + voice-note transcriptions). Matches MCP `get_chat_messages`.
+- **`GET /v1/sessions/{session_id}/messages/search`:** authenticated, read-only message search. Matches MCP `search_messages`.
+- Existing MCP tools `list_chats`, `get_chat_messages`, and `search_messages` stay read-only. Destructive MCP tools remain blocked unless `MCP_ALLOW_DESTRUCTIVE=true` and `confirm: true`.
+
 ---
 
 ## [0.4.15] — 2026-12-06

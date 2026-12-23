@@ -23,6 +23,7 @@ Softagon Relay ships the **exact same Rust binary** in two first-class formats â
 - Chat archiving (`v0.4.14+`, individual & group chats via App State Sync):
   - Archive / unarchive via REST `POST /v1/sessions/{id}/chats/archive` (`{"chat_jid": "...", "archived": true|false}`) or MCP tool `archive_chat`.
   - Read persisted archive state via `GET /v1/sessions/{id}/chats/{chat_jid}/archive` or `GET /v1/sessions/{id}/chats` (and MCP `list_chats`, returning `archived: true|false|null`).
+  - Read-only conversation history for authenticated remote clients: `GET /v1/sessions/{id}/chats/{chat_jid}/messages` and `GET /v1/sessions/{id}/messages/search?q=` (MCP equivalents: `get_chat_messages`, `search_messages`). These GET routes do not send, delete, or log out.
   - Real-time webhook event: `chat.archived` (12 total webhook event types; skips `from_full_sync` replays while still persisting state in SQLite).
 - Whisper defaults: `TRANSCRIPTION_ENABLED=true`, `TRANSCRIPTION_MODEL=base`, `TRANSCRIPTION_PRELOAD=false`, `TRANSCRIPTION_IDLE_UNLOAD_SECONDS=180`, `TRANSCRIPTION_THREADS=1` (~32 MiB steady-state RAM; ~286 MiB peak during voice-note transcription, auto-unloaded via `malloc_trim(0)`; `ggml-base.bin` ~142 MB cached in persistent `data/models/`).
 - Loopback-only pairing (no public port needed; supports personal WhatsApp and **WhatsApp Business / Coexistence** via `whatsapp-rust 0.8.0`):

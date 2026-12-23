@@ -132,6 +132,9 @@ Authorization: Bearer <RELAY_API_KEY>
 | `POST` | `/v1/sessions/{id}/messages/text` | Enviar texto (aceita `Idempotency-Key` e resolve 9º dígito BR/MX/AR) |
 | `POST` | `/v1/sessions/{id}/messages/media` | Enviar imagem, vídeo, áudio ou documento |
 | `GET` | `/v1/messages/{id}` | Consultar status/detalhes da mensagem |
+| `GET` | `/v1/sessions/{id}/chats` | Listar conversas recentes (somente leitura) |
+| `GET` | `/v1/sessions/{id}/chats/{chat_jid}/messages` | Ler histórico persistido da conversa (somente leitura; MCP `get_chat_messages`) |
+| `GET` | `/v1/sessions/{id}/messages/search` | Buscar mensagens persistidas (somente leitura; MCP `search_messages`) |
 | `GET` / `POST` | `/v1/messages/{id}/transcription` | Consultar ou reprocessar transcrição Whisper |
 | `POST` | `/v1/sessions/{id}/chats/archive` | Arquivar ou desarquivar conversa (via App State Sync) |
 | `GET` / `POST` | `/v1/webhooks` | Listar ou criar webhook |

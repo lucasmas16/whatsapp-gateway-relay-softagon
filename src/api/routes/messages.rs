@@ -68,6 +68,18 @@ pub struct ListChatsQuery {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ChatMessagesQuery {
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SearchMessagesQuery {
+    #[serde(alias = "query")]
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SendLocationRequest {
     #[serde(alias = "chat_jid")]
     pub to: String,
@@ -362,14 +374,54 @@ pub async fn list_chats(
     Path(session_id): Path<String>,
     Query(query): Query<ListChatsQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let _ = state.sessions.get_session(&session_id).await?;
     let chats = state
-        .db
+        .service
         .list_chats(&session_id, query.q.as_deref(), query.limit.unwrap_or(50))
         .await?;
     Ok(Json(serde_json::json!({
         "session_id": session_id,
         "chats": chats,
+    })))
+}
+
+/// Read-only chat history. Matches MCP `get_chat_messages`.
+pub async fn get_chat_messages(
+    State(state): State<AppState>,
+    Path((session_id, chat_jid)): Path<(String, String)>,
+    Query(query): Query<ChatMessagesQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let trimmed = chat_jid.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::BadRequest("chat_jid must not be empty".into()));
+    }
+    let messages = state
+        .service
+        .get_chat_messages(&session_id, trimmed, query.limit.unwrap_or(30))
+        .await?;
+    Ok(Json(serde_json::json!({
+        "session_id": session_id,
+        "chat_jid": trimmed,
+        "messages": messages,
+    })))
+}
+
+/// Read-only message search. Matches MCP `search_messages`.
+pub async fn search_messages(
+    State(state): State<AppState>,
+    Path(session_id): Path<String>,
+    Query(query): Query<SearchMessagesQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let q = query.q.as_deref().unwrap_or("").trim();
+    if q.is_empty() {
+        return Err(ApiError::BadRequest("query must not be empty".into()));
+    }
+    let messages = state
+        .service
+        .search_messages(&session_id, q, query.limit.unwrap_or(20))
+        .await?;
+    Ok(Json(serde_json::json!({
+        "session_id": session_id,
+        "messages": messages,
     })))
 }
 
