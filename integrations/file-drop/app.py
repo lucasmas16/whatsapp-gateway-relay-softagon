@@ -1,7 +1,7 @@
 """Authenticated file-drop sidecar for Softagon Relay.
 
-Writes receipts and ledger rows under FILES_ROOT. Never logs RELAY_API_KEY
-or file contents.
+Writes receipts and ledger rows under FILES_ROOT. Never logs API keys or file
+contents.
 """
 
 from __future__ import annotations
@@ -39,10 +39,14 @@ MAX_FILE_BYTES = int(os.environ.get("MAX_FILE_BYTES", str(50 * 1024 * 1024)))
 FILES_ROOT = Path(os.environ.get("FILES_ROOT", "/files")).resolve()
 RELAY_BASE_URL = os.environ.get("RELAY_BASE_URL", "http://softagon-relay:8080").rstrip("/")
 RELAY_API_KEY = os.environ.get("RELAY_API_KEY", "")
+FILE_DROP_API_KEY = os.environ.get("FILE_DROP_API_KEY", "")
+FILE_DROP_ACCEPT_RELAY_KEY = os.environ.get("FILE_DROP_ACCEPT_RELAY_KEY", "false")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     _require_api_key()
+    logger.info("accepted keys: %s", ", ".join(name for name, _ in _accepted_keys()))
     FILES_ROOT.mkdir(parents=True, exist_ok=True)
     logger.info("file-drop ready root=%s max_bytes=%s", FILES_ROOT, MAX_FILE_BYTES)
     yield
@@ -77,15 +81,36 @@ def _require_api_key() -> str:
     return key
 
 
+def _accepted_keys() -> list[tuple[str, str]]:
+    """Keys callers may use. Without FILE_DROP_API_KEY the relay key keeps working."""
+    relay_key = _require_api_key()
+    own_key = FILE_DROP_API_KEY.strip()
+    if not own_key:
+        return [("relay", relay_key)]
+    if len(own_key) < 16:
+        raise RuntimeError("FILE_DROP_API_KEY is too short")
+    if own_key == relay_key:
+        raise RuntimeError("FILE_DROP_API_KEY must differ from RELAY_API_KEY")
+    keys = [("file-drop", own_key)]
+    if FILE_DROP_ACCEPT_RELAY_KEY.strip().lower() in {"1", "true", "yes"}:
+        keys.append(("relay", relay_key))
+    return keys
+
+
 def require_bearer(authorization: str | None = Header(default=None)) -> None:
-    expected = _require_api_key().encode("utf-8")
     if not authorization:
         raise HTTPException(status_code=401, detail="missing Authorization Bearer token")
     if not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Authorization header must use Bearer scheme")
     provided = authorization[7:].strip().encode("utf-8")
-    if len(provided) != len(expected) or not hmac.compare_digest(provided, expected):
+    matched = [
+        name
+        for name, key in _accepted_keys()
+        if hmac.compare_digest(provided, key.encode("utf-8"))
+    ]
+    if not matched:
         raise HTTPException(status_code=401, detail="invalid API key")
+    logger.info("authenticated with key=%s", matched[0])
 
 
 @app.middleware("http")

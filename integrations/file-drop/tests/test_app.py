@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 
 API_KEY = "test-file-drop-key-32chars!!"
+OWN_KEY = "test-own-file-drop-key-32chars!!"
 
 
 @pytest.fixture()
@@ -17,6 +18,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("FILES_ROOT", str(tmp_path))
     monkeypatch.setenv("RELAY_BASE_URL", "http://relay.test")
     monkeypatch.setenv("MAX_FILE_BYTES", str(50 * 1024 * 1024))
+    monkeypatch.delenv("FILE_DROP_API_KEY", raising=False)
+    monkeypatch.delenv("FILE_DROP_ACCEPT_RELAY_KEY", raising=False)
     import app as file_drop
 
     importlib.reload(file_drop)
@@ -120,3 +123,47 @@ def test_list_prefix(client):
     assert response.status_code == 200
     paths = [item["path"] for item in response.json()["files"]]
     assert paths == ["Comprovantes/a.txt"]
+
+
+@pytest.mark.parametrize(
+    ("own_key", "accept_relay", "relay_status", "own_status"),
+    [
+        ("", "false", 200, 401),
+        (OWN_KEY, "true", 200, 200),
+        (OWN_KEY, "false", 401, 200),
+    ],
+)
+def test_key_cutover(client, own_key, accept_relay, relay_status, own_status):
+    test_client, _, file_drop = client
+    file_drop.FILE_DROP_API_KEY = own_key
+    file_drop.FILE_DROP_ACCEPT_RELAY_KEY = accept_relay
+    for key, expected in ((API_KEY, relay_status), (OWN_KEY, own_status), ("wrong-key", 401)):
+        response = test_client.get("/files", headers={"Authorization": f"Bearer {key}"})
+        assert response.status_code == expected
+
+
+@pytest.mark.parametrize("own_key", ["short", API_KEY])
+def test_invalid_own_key_is_refused(client, own_key):
+    _, _, file_drop = client
+    file_drop.FILE_DROP_API_KEY = own_key
+    with pytest.raises(RuntimeError):
+        file_drop._accepted_keys()
+
+
+def test_media_download_uses_relay_key(client, monkeypatch):
+    test_client, _, file_drop = client
+    file_drop.FILE_DROP_API_KEY = OWN_KEY
+    seen = {}
+
+    async def fake_get(self, url, headers=None, **kwargs):
+        seen["authorization"] = headers["Authorization"]
+        return file_drop.httpx.Response(200, content=b"media")
+
+    monkeypatch.setattr(file_drop.httpx.AsyncClient, "get", fake_get)
+    response = test_client.post(
+        "/files",
+        headers={"Authorization": f"Bearer {OWN_KEY}"},
+        json={"path": "Comprovantes/a.bin", "media_id": "med_1"},
+    )
+    assert response.status_code == 200
+    assert seen["authorization"] == f"Bearer {API_KEY}"
