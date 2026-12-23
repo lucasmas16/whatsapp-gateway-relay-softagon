@@ -1,0 +1,14 @@
+{
+  "release": "0.4.15",
+  "algorithm": "sha384",
+  "note": "Pinned SQLx checksums of migrations already shipped in v0.4.15. Do not edit these files; add a new numbered migration instead.",
+  "migrations": {
+    "0001_initial.sql": "ae89ab5dc26428e8bb435c3874fee6ba83ea63bddeadd72b228ff532929b76c220173e5b08f1b47c9df0e1219ab47922",
+    "0002_mcp_audit.sql": "342ad2cf4e7d059454155c62a058abd7247b7372f687009fee490ebe3aef587a175c10faafb0f3f0cca084f3ecc118c2",
+    "0003_session_status_reason.sql": "320ba9cf347cfb940305ef91eb7fcfda05e2e2377106c2999f7520c2cbaf9e2795d8e95655f91b7b61ff0f9f630b1513",
+    "0004_webhook_auth_headers.sql": "d26b350e37767f7b4c5d5326dd8b66b6c9e9a01b380fd7222b7cded807a7a3d2342698ef0ed88d4eea798809d04603a0",
+    "0005_contacts.sql": "89c7e3f205fd7a38caac5af01c3fec782e8f2cbead7e5f96fa22147c5d3d2a2639ff5a58388ea3bd468bda200c92fd72",
+    "0006_pairing_links.sql": "8f4bf32091eb42530577030f18e3437bfa4b68de083ca656d58aaeb2e887017fd7a385886eebeb5ced5ebd0f555d2840",
+    "0007_chat_states.sql": "03dd1a392d3590de51d86c7a13455e4df9725535524fc8efc096a097982a255183c7260ed6847c78375ca6dab116c11b"
+  }
+}

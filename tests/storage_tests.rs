@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -555,4 +556,74 @@ async fn sqlite_upgrade_from_legacy_schema_preserves_data_and_applies_new_migrat
         .unwrap()
         .unwrap();
     assert!(state.archived);
+}
+
+fn sha384_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha384};
+    Sha384::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[tokio::test]
+async fn released_migration_checksums_match_v0415_and_sqlite_history() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let lock: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(manifest.join("migrations/released-checksums.json")).unwrap(),
+    )
+    .unwrap();
+    let pinned = lock["migrations"].as_object().unwrap();
+
+    for (name, expected) in pinned {
+        let bytes = std::fs::read(manifest.join("migrations").join(name)).unwrap();
+        assert!(
+            !bytes.contains(&b'\r'),
+            "{name} must use LF line endings so SQLx checksums stay stable"
+        );
+        assert_eq!(
+            sha384_hex(&bytes),
+            expected.as_str().unwrap(),
+            "{name} was edited after release {}",
+            lock["release"]
+        );
+    }
+
+    let lf = std::fs::read(manifest.join("migrations/0001_initial.sql")).unwrap();
+    let mut crlf = Vec::with_capacity(lf.len() * 2);
+    for byte in lf {
+        if byte == b'\n' {
+            crlf.push(b'\r');
+        }
+        crlf.push(byte);
+    }
+    assert_ne!(
+        sha384_hex(&crlf),
+        pinned["0001_initial.sql"].as_str().unwrap(),
+        "CRLF must change the SQLx checksum of migration 1"
+    );
+
+    let dir = TempDir::new().unwrap();
+    let cfg = SqliteConfig {
+        relay_database_path: dir.path().join("relay.db"),
+        whatsapp_database_path: dir.path().join("wa.db"),
+        busy_timeout_ms: 5000,
+        journal_mode: JournalMode::Wal,
+    };
+    let db = Database::connect(&cfg).await.unwrap();
+    let rows: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+
+    for (name, expected) in pinned {
+        let version: i64 = name.split('_').next().unwrap().parse().unwrap();
+        let stored = rows
+            .iter()
+            .find(|(v, _)| *v == version)
+            .unwrap_or_else(|| panic!("missing applied migration {version}"));
+        let stored_hex: String = stored.1.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(&stored_hex, expected.as_str().unwrap(), "{name}");
+    }
 }

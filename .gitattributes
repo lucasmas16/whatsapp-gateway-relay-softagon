@@ -1,0 +1,3 @@
+# SQLx hashes raw migration bytes. Keep LF on Windows and Linux so a
+# checkout cannot change checksums of already-applied migrations.
+migrations/*.sql text eol=lf

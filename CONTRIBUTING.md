@@ -20,10 +20,11 @@ git config core.hooksPath .githooks
 
 Before pushing, the hook automatically runs:
 1. `bun scripts/check-i18n-docs.mjs` (10-language key parity, version sync, PII check, and localized doc screenshots)
-2. `cd console && bun run build` (`vue-tsc -b && vite build`)
-3. `cargo fmt --check`
-4. `cargo clippy --all-targets -- -D warnings`
-5. `cargo test`
+2. `bun scripts/check-migration-checksums.mjs` (released SQLx files stay byte-identical and LF-only)
+3. `cd console && bun run build` (`vue-tsc -b && vite build`)
+4. `cargo fmt --check`
+5. `cargo clippy --all-targets -- -D warnings`
+6. `cargo test`
 
 The same checks (plus `bun audit --prod --audit-level=high` and `cargo audit`) run in GitHub Actions (`.github/workflows/ci.yml`) on every PR, push to `main`, and release tag, so a skipped hook (`--no-verify`) is still caught. Standard runners are free for public repositories.
 
@@ -32,6 +33,7 @@ The same checks (plus `bun audit --prod --audit-level=high` and `cargo audit`) r
 - **Shared domain layer (`src/core/service.rs`):** Both the REST API (`src/api/`) and the MCP server (`src/mcp/`) must call `RelayService` directly. Do not couple MCP handlers to HTTP REST endpoints.
 - **MCP safety defaults:** STDIO is the default local transport (all logs to `stderr`). Streamable HTTP binds to loopback by default; non-loopback only with the explicit `MCP_ALLOW_CONTAINER_BIND=true` Docker opt-in, always keeping `Origin` validation and Bearer authentication. Destructive tools remain disabled by default unless `MCP_ALLOW_DESTRUCTIVE=true` and `confirm: true`.
 - **Single-container simplicity:** Avoid introducing mandatory external services (PostgreSQL, Redis, Chromium, FFmpeg).
+- **SQLx migrations are append-only:** never edit a file under `migrations/` after it has shipped. Add `migrations/00XX_*.sql` instead. Keep those files LF-only (`.gitattributes` sets `eol=lf`) because SQLx checksums hash the raw bytes.
 - **10-language Web Console:** Keep `console/src/i18n/{pt-BR,en,es,fr,id,bew,su,jv,bbc,ms}.json` in sync when adding UI strings. In `vue-i18n` v11, escape literal braces containing spaces as `"{'{'}"` and `"{'}'}"`.
 
 ## Good Ways to Contribute

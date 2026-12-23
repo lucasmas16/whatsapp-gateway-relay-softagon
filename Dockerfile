@@ -23,6 +23,12 @@ WORKDIR /app
 
 COPY Cargo.toml Cargo.lock* rust-toolchain.toml ./
 COPY migrations ./migrations
+# SQLx checksums hash raw SQL bytes. Fail the image build if a Windows CRLF
+# checkout would produce a binary that rejects databases from the LF release.
+RUN if grep -R "$(printf '\r')" migrations/*.sql >/dev/null; then \
+      echo "migrations/*.sql must use LF line endings (see .gitattributes)" >&2; \
+      exit 1; \
+    fi
 COPY openapi ./openapi
 COPY --from=frontend /app/console/dist ./console/dist
 COPY src ./src

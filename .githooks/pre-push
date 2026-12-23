@@ -8,6 +8,13 @@ else
   node scripts/check-i18n-docs.mjs
 fi
 
+echo "[pre-push] Checking released SQLx migration checksums..."
+if command -v bun >/dev/null 2>&1; then
+  bun scripts/check-migration-checksums.mjs
+else
+  node scripts/check-migration-checksums.mjs
+fi
+
 echo "[pre-push] Building console SPA..."
 if command -v bun >/dev/null 2>&1; then
   (cd console && bun run build)
