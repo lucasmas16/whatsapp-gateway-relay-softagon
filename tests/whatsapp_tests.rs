@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use bytes::Bytes;
 use chrono::Utc;
 use tempfile::TempDir;
 use tokio::sync::{Notify, watch};
@@ -11,8 +12,8 @@ use softagon_relay::config::{
 use softagon_relay::core::events::EventBus;
 use softagon_relay::core::queue::TranscriptionQueue;
 use softagon_relay::core::sessions::SessionManager;
-use softagon_relay::engines::whatsapp::InboundMessage;
 use softagon_relay::engines::whatsapp::mock::MockWhatsAppEngine;
+use softagon_relay::engines::whatsapp::{InboundMedia, InboundMessage, MediaKind};
 use softagon_relay::storage::database::Database;
 use softagon_relay::storage::media::{MediaStorage, ObjectStoreMediaStorage};
 
@@ -252,6 +253,253 @@ async fn session_manager_handles_inbound_messages_and_logout() {
     assert!(
         sessions.get_qr(&sess.id).await.unwrap().is_none(),
         "expired/disconnected session must not serve stale QR from qr_cache"
+    );
+
+    let _ = shutdown_tx.send(true);
+    let _ = loop_handle.await;
+}
+
+async fn latest_event_data(db: &Database, session_id: &str, event_type: &str) -> serde_json::Value {
+    let payload: String = sqlx::query_scalar(
+        "SELECT payload_json FROM events WHERE session_id = ?1 AND event_type = ?2 ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(session_id)
+    .bind(event_type)
+    .fetch_one(db.pool())
+    .await
+    .unwrap_or_else(|_| panic!("missing {event_type} event"));
+    let envelope: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    envelope["data"].clone()
+}
+
+#[tokio::test]
+async fn media_webhook_events_include_mime_filename_size_media_id_and_caption() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().to_path_buf();
+    let config = AppConfig {
+        app_host: "127.0.0.1".to_string(),
+        app_port: 8080,
+        api_key: "secret-key".to_string(),
+        data_dir: root.clone(),
+        tmp_dir: root.join("tmp"),
+        docs_enabled: false,
+        docs_public: false,
+        media_max_upload_bytes: 1024 * 1024,
+        media_retention_days: 0,
+        session_rate_limit_per_minute: 10,
+        sqlite: SqliteConfig {
+            relay_database_path: root.join("relay.db"),
+            whatsapp_database_path: root.join("wa.db"),
+            busy_timeout_ms: 5000,
+            journal_mode: JournalMode::Wal,
+        },
+        media: MediaConfig {
+            backend: MediaBackendConfig::Local {
+                path: root.join("media"),
+            },
+        },
+        transcription: TranscriptionConfig {
+            enabled: false,
+            engine: "whisper".to_string(),
+            model: WhisperModel::Base,
+            language: None,
+            model_dir: root.join("models"),
+            preload: false,
+            idle_unload_seconds: 180,
+            threads: 1,
+            workers: 1,
+            max_queue: 10,
+            timeout_seconds: 30,
+            delete_temp_audio: true,
+            inline_wait_seconds: 0,
+        },
+        webhooks: WebhookConfig {
+            delivery_timeout_seconds: 5,
+            max_attempts: 3,
+            backoff_base_seconds: 1,
+            coalesce_seconds: 0,
+        },
+        mcp: McpConfig::default(),
+    };
+    config.ensure_directories().unwrap();
+
+    let db = Database::connect(&config.sqlite).await.unwrap();
+    let media: Arc<dyn MediaStorage> =
+        Arc::new(ObjectStoreMediaStorage::from_config(&config.media).unwrap());
+    let engine = Arc::new(MockWhatsAppEngine::new());
+    let events = EventBus::new(db.clone(), Arc::new(Notify::new()), 3);
+    let queue = TranscriptionQueue::new(db.clone(), 10, Arc::new(Notify::new()));
+
+    let (sessions, rx) =
+        SessionManager::new(db.clone(), media, engine.clone(), events, queue, config);
+
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let loop_handle = sessions.clone().spawn_event_loop(rx, shutdown_rx);
+
+    let sess = sessions.create_session("media-hooks", None).await.unwrap();
+    engine
+        .simulate_connected(&sess.id, "551100000000", "551100000000@s.whatsapp.net")
+        .await;
+
+    let document_bytes = Bytes::from_static(b"%PDF-sample-bytes");
+    engine
+        .simulate_inbound_message(
+            &sess.id,
+            InboundMessage {
+                external_id: "wamid.doc1".to_string(),
+                chat_jid: "551100000001@s.whatsapp.net".to_string(),
+                chat_lid: None,
+                sender_jid: Some("551100000001@s.whatsapp.net".to_string()),
+                sender_name: Some("Sample Contact".to_string()),
+                sender_phone: Some("551100000001".to_string()),
+                from_me: false,
+                is_group: false,
+                is_history_sync: false,
+                quoted: None,
+                message_type: "document".to_string(),
+                text_body: None,
+                caption: Some("invoice sample".to_string()),
+                media: Some(InboundMedia {
+                    kind: MediaKind::Document,
+                    mime_type: "application/pdf".to_string(),
+                    filename: Some("sample.pdf".to_string()),
+                    bytes: document_bytes.clone(),
+                    is_voice_note: false,
+                }),
+                timestamp: Utc::now(),
+            },
+        )
+        .await;
+
+    engine
+        .simulate_inbound_message(
+            &sess.id,
+            InboundMessage {
+                external_id: "wamid.img1".to_string(),
+                chat_jid: "551100000001@s.whatsapp.net".to_string(),
+                chat_lid: None,
+                sender_jid: Some("551100000001@s.whatsapp.net".to_string()),
+                sender_name: Some("Sample Contact".to_string()),
+                sender_phone: Some("551100000001".to_string()),
+                from_me: false,
+                is_group: false,
+                is_history_sync: false,
+                quoted: None,
+                message_type: "image".to_string(),
+                text_body: None,
+                caption: Some("photo caption".to_string()),
+                media: Some(InboundMedia {
+                    kind: MediaKind::Image,
+                    mime_type: "image/jpeg".to_string(),
+                    filename: None,
+                    bytes: Bytes::from_static(b"jpeg-sample"),
+                    is_voice_note: false,
+                }),
+                timestamp: Utc::now(),
+            },
+        )
+        .await;
+
+    engine
+        .simulate_inbound_message(
+            &sess.id,
+            InboundMessage {
+                external_id: "wamid.txt1".to_string(),
+                chat_jid: "551100000001@s.whatsapp.net".to_string(),
+                chat_lid: None,
+                sender_jid: Some("551100000001@s.whatsapp.net".to_string()),
+                sender_name: Some("Sample Contact".to_string()),
+                sender_phone: Some("551100000001".to_string()),
+                from_me: false,
+                is_group: false,
+                is_history_sync: false,
+                quoted: None,
+                message_type: "text".to_string(),
+                text_body: Some("plain text".to_string()),
+                caption: None,
+                media: None,
+                timestamp: Utc::now(),
+            },
+        )
+        .await;
+
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+    let payloads: Vec<String> = sqlx::query_scalar(
+        "SELECT payload_json FROM events WHERE session_id = ?1 AND event_type = 'message.received' ORDER BY created_at ASC, id ASC",
+    )
+    .bind(&sess.id)
+    .fetch_all(db.pool())
+    .await
+    .unwrap();
+    assert_eq!(payloads.len(), 3);
+    let received: Vec<serde_json::Value> = payloads
+        .iter()
+        .map(|p| serde_json::from_str::<serde_json::Value>(p).unwrap()["data"].clone())
+        .collect();
+
+    let doc_event = received
+        .iter()
+        .find(|d| d["message_type"] == "document")
+        .expect("document webhook");
+    assert_eq!(doc_event["mime_type"], "application/pdf");
+    assert_eq!(doc_event["filename"], "sample.pdf");
+    assert_eq!(doc_event["size"], document_bytes.len() as i64);
+    assert_eq!(doc_event["caption"], "invoice sample");
+    assert!(
+        doc_event["media_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("med_"))
+    );
+
+    let image_event = received
+        .iter()
+        .find(|d| d["message_type"] == "image")
+        .expect("image webhook");
+    assert_eq!(image_event["mime_type"], "image/jpeg");
+    assert!(image_event["filename"].is_null());
+    assert_eq!(image_event["size"], 11);
+    assert_eq!(image_event["caption"], "photo caption");
+    assert!(
+        image_event["media_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("med_"))
+    );
+
+    let text_event = received
+        .iter()
+        .find(|d| d["message_type"] == "text")
+        .expect("text webhook");
+    assert!(text_event["mime_type"].is_null());
+    assert!(text_event["filename"].is_null());
+    assert!(text_event["size"].is_null());
+    assert!(text_event["caption"].is_null());
+    assert!(text_event["media_id"].is_null());
+    assert_eq!(text_event["text"], "plain text");
+
+    sessions
+        .send_media(
+            &sess.id,
+            "551100000001",
+            MediaKind::Document,
+            "application/pdf",
+            Some("outbound.pdf"),
+            Some("sent caption"),
+            Bytes::from_static(b"%PDF-outbound"),
+        )
+        .await
+        .unwrap();
+
+    let sent = latest_event_data(&db, &sess.id, "message.sent").await;
+    assert_eq!(sent["message_type"], "document");
+    assert_eq!(sent["mime_type"], "application/pdf");
+    assert_eq!(sent["filename"], "outbound.pdf");
+    assert_eq!(sent["size"], 13);
+    assert_eq!(sent["caption"], "sent caption");
+    assert!(
+        sent["media_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("med_"))
     );
 
     let _ = shutdown_tx.send(true);

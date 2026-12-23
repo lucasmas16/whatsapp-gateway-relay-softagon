@@ -657,6 +657,10 @@ impl SessionManager {
                     "chat_jid": record.chat_jid,
                     "message_type": record.message_type,
                     "media_id": media_id,
+                    "mime_type": mime_type,
+                    "filename": filename,
+                    "size": stored.size_bytes,
+                    "caption": caption,
                     "status": record.status,
                 }),
             )
@@ -1471,14 +1475,21 @@ impl SessionManager {
 
                 let mut media_id_opt = None;
                 let mut is_audio = false;
+                let mut media_mime_type: Option<String> = None;
+                let mut media_filename: Option<String> = None;
+                let mut media_size: Option<i64> = None;
 
                 if let Some(media) = message.media {
                     is_audio = media.kind == MediaKind::Audio;
+                    media_mime_type = Some(media.mime_type.clone());
+                    media_filename = media.filename.clone();
+                    media_size = Some(media.bytes.len() as i64);
                     let media_id = format!("med_{}", uuid::Uuid::now_v7());
                     let ext = extension_from_mime(&media.mime_type);
                     let key = build_media_object_key(&session_id, &media_id, ext);
                     match self.media.put(&key, media.bytes).await {
                         Ok(stored) => {
+                            media_size = Some(stored.size_bytes);
                             if let Err(err) = self
                                 .db
                                 .insert_media_object(NewMediaObject {
@@ -1603,6 +1614,9 @@ impl SessionManager {
                                 "text": rec.text_body,
                                 "caption": rec.caption,
                                 "media_id": rec.media_id,
+                                "mime_type": media_mime_type,
+                                "filename": media_filename,
+                                "size": media_size,
                                 "transcription": inline_transcription,
                             });
 
