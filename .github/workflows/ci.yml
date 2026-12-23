@@ -38,6 +38,9 @@ jobs:
       - name: i18n catalogs, version parity, docs images
         run: bun scripts/check-i18n-docs.mjs
 
+      - name: released SQLx migration checksums
+        run: bun scripts/check-migration-checksums.mjs
+
       - name: Console (bun install --frozen-lockfile + build)
         working-directory: console
         run: |
