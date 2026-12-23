@@ -1564,10 +1564,25 @@ impl SessionManager {
                     Ok(rec) => {
                         if !message.is_history_sync {
                             let mut inline_transcription: Option<String> = None;
-                            let should_transcribe = !message.from_me
-                                && is_audio
+                            let self_chat = if message.from_me && !message.is_group {
+                                match self.db.get_session(&session_id).await {
+                                    Ok(Some(session)) => is_self_chat(
+                                        session.jid.as_deref(),
+                                        session.phone_number.as_deref(),
+                                        &message.chat_jid,
+                                        message.chat_lid.as_deref(),
+                                    ),
+                                    _ => false,
+                                }
+                            } else {
+                                false
+                            };
+                            // Inbound audio is transcribed as before. Self-chat voice notes
+                            // arrive as from_me/device_sync, so they must be included too.
+                            let should_transcribe = is_audio
                                 && self.config.transcription.enabled
-                                && media_id_opt.is_some();
+                                && media_id_opt.is_some()
+                                && (!message.from_me || self_chat);
                             if should_transcribe
                                 && let Err(err) = self.request_transcription(&rec.id, None).await
                             {
@@ -1895,6 +1910,60 @@ fn is_transient_disconnect_error(err: &EngineError) -> bool {
     }
 }
 
+fn jid_user(jid: &str) -> &str {
+    let user_host = jid.split('@').next().unwrap_or(jid);
+    user_host.split(':').next().unwrap_or(user_host)
+}
+
+fn jid_server(jid: &str) -> &str {
+    jid.split('@').nth(1).unwrap_or("")
+}
+
+fn servers_compatible(left: &str, right: &str) -> bool {
+    left.is_empty()
+        || right.is_empty()
+        || left == right
+        || matches!(
+            (left, right),
+            ("s.whatsapp.net", "c.us") | ("c.us", "s.whatsapp.net")
+        )
+}
+
+/// True when `chat_jid` (or `chat_lid`) is the paired account's own 1:1 chat.
+fn is_self_chat(
+    session_jid: Option<&str>,
+    session_phone: Option<&str>,
+    chat_jid: &str,
+    chat_lid: Option<&str>,
+) -> bool {
+    let chat_user = jid_user(chat_jid);
+    if chat_user.is_empty() {
+        return false;
+    }
+
+    if let Some(own) = session_jid.filter(|value| !value.is_empty()) {
+        if jid_user(own) == chat_user && servers_compatible(jid_server(own), jid_server(chat_jid)) {
+            return true;
+        }
+        if let Some(lid) = chat_lid.filter(|value| !value.is_empty())
+            && (lid == own || (jid_server(own) == "lid" && jid_user(lid) == jid_user(own)))
+        {
+            return true;
+        }
+    }
+
+    if let Some(phone) = session_phone.filter(|value| !value.is_empty()) {
+        let chat_server = jid_server(chat_jid);
+        if chat_user == phone
+            && (chat_server == "s.whatsapp.net" || chat_server == "c.us" || chat_server.is_empty())
+        {
+            return true;
+        }
+    }
+
+    false
+}
+
 fn normalize_outbound_chat_jid(to: &str) -> String {
     let trimmed = to.trim();
     if trimmed.contains('@') {
@@ -1921,5 +1990,38 @@ fn extension_from_mime(mime: &str) -> Option<&'static str> {
         "video/mp4" => Some("mp4"),
         "application/pdf" => Some("pdf"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod self_chat_tests {
+    use super::is_self_chat;
+
+    #[test]
+    fn matches_own_jid_and_phone_and_rejects_peer_chat() {
+        assert!(is_self_chat(
+            Some("10000000001@s.whatsapp.net"),
+            Some("10000000001"),
+            "10000000001@s.whatsapp.net",
+            None,
+        ));
+        assert!(is_self_chat(
+            Some("10000000001:4@s.whatsapp.net"),
+            Some("10000000001"),
+            "10000000001@s.whatsapp.net",
+            None,
+        ));
+        assert!(is_self_chat(
+            None,
+            Some("10000000001"),
+            "10000000001@s.whatsapp.net",
+            None,
+        ));
+        assert!(!is_self_chat(
+            Some("10000000001@s.whatsapp.net"),
+            Some("10000000001"),
+            "10000000002@s.whatsapp.net",
+            None,
+        ));
     }
 }

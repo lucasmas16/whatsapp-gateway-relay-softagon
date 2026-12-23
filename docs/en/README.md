@@ -151,7 +151,7 @@ Headers on every delivery (**at-least-once** with exponential backoff + jitter):
 
 ## 5. Local Transcription (Whisper) & S3 Storage
 
-- **Voice Notes:** decoded in pure Rust (Symphonia + `symphonia-opus` + Rubato 16 kHz mono, no FFmpeg required) and transcribed locally with `whisper.cpp` (multilingual `base` model, lazy-loaded and unloaded after idle timeout).
+- **Voice Notes:** decoded in pure Rust (Symphonia + `symphonia-opus` + Rubato 16 kHz mono, no FFmpeg required) and transcribed locally with `whisper.cpp` (multilingual `base` model, lazy-loaded and unloaded after idle timeout). Incoming audio, including voice notes in the paired account's self-chat, is queued automatically. Subscribe to `message.transcription.completed` (or `*`) to receive the transcript together with `message_id`, `chat_jid`, `from_me`, and `source`. Existing payload fields are unchanged.
 - **S3 / R2 / MinIO:** set `MEDIA_STORAGE=s3`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_ENDPOINT_URL`.
 
 ---

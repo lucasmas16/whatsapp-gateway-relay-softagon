@@ -12,6 +12,7 @@ use softagon_relay::core::queue::TranscriptionQueue;
 use softagon_relay::storage::database::Database;
 use softagon_relay::storage::database::media::NewMediaObject;
 use softagon_relay::storage::database::messages::NewMessage;
+use softagon_relay::storage::database::webhooks::NewWebhook;
 use softagon_relay::storage::media::{MediaStorage, ObjectStoreMediaStorage};
 use softagon_relay::transcription::audio::{
     WHISPER_SAMPLE_RATE, decode_and_resample_to_16k_mono, resample_mono_to_16k,
@@ -123,15 +124,29 @@ async fn transcription_worker_processes_audio_and_cleans_temp_files() {
         session_id: "sess_tx",
         external_id: Some("wamid.voice1"),
         direction: "inbound",
-        chat_jid: "5511999999999@s.whatsapp.net",
-        sender_jid: Some("5511999999999@s.whatsapp.net"),
+        chat_jid: "10000000002@s.whatsapp.net",
+        sender_jid: Some("10000000002@s.whatsapp.net"),
         message_type: "audio",
         text_body: None,
         caption: None,
         media_id: Some("med_voice"),
         status: "received",
-        metadata_json: "{}",
+        metadata_json: r#"{"from_me":false,"source":"contact"}"#,
         created_at: None,
+    })
+    .await
+    .unwrap();
+
+    db.create_webhook(NewWebhook {
+        id: "wh_tx",
+        url: "http://127.0.0.1:9/webhook",
+        secret: "whsec_test_transcription_payload",
+        auth_header_name: None,
+        auth_header_value: None,
+        session_id: Some("sess_tx"),
+        events: &["message.transcription.completed".to_string()],
+        enabled: true,
+        description: Some("transcription payload"),
     })
     .await
     .unwrap();
@@ -196,6 +211,21 @@ async fn transcription_worker_processes_audio_and_cleans_temp_files() {
     assert_eq!(rec.text.as_deref(), Some("testing one two"));
     assert_eq!(rec.language.as_deref(), Some("en"));
     assert!(rec.duration_ms.unwrap() > 400);
+
+    let deliveries = db.fetch_due_webhook_deliveries(10).await.unwrap();
+    let completed_delivery = deliveries
+        .iter()
+        .find(|row| row.event_type == "message.transcription.completed")
+        .expect("transcription webhook should be enqueued");
+    let envelope: serde_json::Value =
+        serde_json::from_str(&completed_delivery.payload_json).unwrap();
+    let data = &envelope["data"];
+    assert_eq!(data["message_id"], "msg_voice");
+    assert_eq!(data["chat_jid"], "10000000002@s.whatsapp.net");
+    assert_eq!(data["from_me"], false);
+    assert_eq!(data["source"], "contact");
+    assert_eq!(data["transcription"]["text"], "testing one two");
+    assert_eq!(data["transcription"]["status"], "completed");
 
     // Temp audio directory should be empty after cleanup
     let remaining: Vec<_> = std::fs::read_dir(&tmp_dir)

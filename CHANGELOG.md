@@ -11,6 +11,11 @@ All notable changes to **Softagon Relay** are documented in this file, following
 ### Added — Media metadata on message webhooks
 - **`message.received` / `message.sent` payloads:** when inbound or API-sent media exists, webhook `data` now includes `mime_type`, `filename`, `size` (bytes), `media_id`, and `caption`. Existing fields stay in place; missing values remain `null`.
 
+### Added — Audio transcription webhook context, including self-chat
+- **Self-chat voice notes:** inbound audio is still transcribed automatically; audio and voice notes in the paired account's own chat (`from_me`, `source: "device_sync"`) are now queued for local Whisper as well.
+- **Additive `message.transcription.completed` / `message.transcription.failed` payloads:** keep `message_id` and the existing `transcription` / `status` / `error` fields, and also include `chat_jid`, `from_me`, and `source` so consumers can route the transcript without a second lookup.
+- Whisper model files stay operator-selected (`tiny|base|small|medium|large`) and are loaded from `TRANSCRIPTION_MODEL_DIR`; this change does not download a new model at runtime.
+
 ---
 
 ## [0.4.15] — 2026-12-06
