@@ -20,5 +20,25 @@ services:
     cap_drop:
       - ALL
 
+  file-drop:
+    build:
+      context: ./integrations/file-drop
+      dockerfile: Dockerfile
+    image: softagon/file-drop:local
+    container_name: file-drop
+    restart: unless-stopped
+    env_file:
+      - .env
+      - path: .env.file-drop
+        required: false
+    environment:
+      FILES_ROOT: /files
+      RELAY_BASE_URL: http://softagon-relay:8080
+      MAX_FILE_BYTES: "52428800"
+    volumes:
+      - ${FILE_DROP_HOST_DIR:-./whatsapp-files}:/files
+    depends_on:
+      - relay
+
 volumes:
   relay-data:
