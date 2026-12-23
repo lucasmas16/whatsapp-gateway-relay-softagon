@@ -4,6 +4,13 @@
 Cargo.lock.bak
 .env
 .env.local
+env.backup
+env.antes-da-troca
+*.env.bak
+*.bak
+*.key
+*.pem
+!.env.example
 /data
 *.db
 *.db-shm

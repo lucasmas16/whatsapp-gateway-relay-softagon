@@ -897,6 +897,34 @@ async fn contacts_mark_read_media_url_and_live_health() {
         )
         .await;
     assert_eq!(st_bad_url, StatusCode::BAD_REQUEST);
+
+    // Reject SSRF destinations such as loopback and cloud metadata.
+    for media_url in [
+        "http://127.0.0.1/secret",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.8/file.bin",
+        "http://[::1]/secret",
+    ] {
+        let (st_ssrf, _) = app
+            .request(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/sessions/{session_id}/messages/media"))
+                    .header(header::AUTHORIZATION, app.auth_header())
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "to": "5511977776666",
+                            "media_type": "image",
+                            "media_url": media_url
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(st_ssrf, StatusCode::BAD_REQUEST, "{media_url}");
+    }
 }
 
 #[tokio::test]
